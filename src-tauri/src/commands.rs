@@ -653,6 +653,8 @@ pub async fn check_update(app: tauri::AppHandle) -> Result<Option<UpdateInfo>, S
 
     let client = reqwest::Client::builder()
         .user_agent("uClipboard")
+        .connect_timeout(std::time::Duration::from_secs(5))
+        .timeout(std::time::Duration::from_secs(10))
         .build()
         .map_err(|error| error.to_string())?;
     let response = client
@@ -1130,5 +1132,34 @@ mod tests {
         media::cleanup_orphans(&dir, &[]);
         assert!(!image.exists());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn newer_version_comparison_handles_release_tag_formats() {
+        assert!(is_newer_version("v0.1.2", "0.1.1"));
+        assert!(is_newer_version("0.2.0", "0.1.9"));
+        assert!(is_newer_version("v1.0.0", "0.9.9.9"));
+        assert!(is_newer_version("0.1.2", "0.1"), "missing segments count as zero");
+    }
+
+    #[test]
+    fn newer_version_comparison_rejects_equal_and_older_versions() {
+        assert!(!is_newer_version("0.1.2", "v0.1.2"));
+        assert!(!is_newer_version("v0.1.2", "0.1.3"));
+        assert!(!is_newer_version("0.1.2.0", "0.1.2"));
+    }
+
+    #[test]
+    fn newer_version_comparison_ignores_prerelease_and_build_suffixes() {
+        assert!(!is_newer_version("v0.1.2-beta.1", "0.1.2"));
+        assert!(!is_newer_version("0.1.2+build.5", "0.1.2"));
+        assert!(is_newer_version("v0.2.0-rc.1", "0.1.9"));
+    }
+
+    #[test]
+    fn newer_version_comparison_is_fail_safe_on_invalid_input() {
+        assert!(!is_newer_version("not-a-version", "0.1.2"));
+        assert!(!is_newer_version("0.1.2", "garbage"));
+        assert!(!is_newer_version("", "0.1.2"));
     }
 }

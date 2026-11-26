@@ -22,6 +22,7 @@ const ERROR_KEYS: Record<string, string> = {
   'image.merge_empty': 'errorImageMergeEmpty',
   'image.invalid_size': 'errorImageInvalid',
   'update.not_available': 'errorUpdateNotAvailable',
+  'update.open_failed': 'errorUpdateOpenFailed',
   'monitor.settings_failed': 'errorMonitorSettings',
   'monitor.privacy_failed': 'errorMonitorPrivacy',
   'monitor.read_failed': 'errorMonitorRead',

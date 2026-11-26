@@ -11,6 +11,7 @@ describe('errorText', () => {
     expect(errorText(t, 'paste.accessibility_required')).toBe(
       'Accessibility permission is required for automatic paste',
     );
+    expect(errorText(t, 'update.open_failed')).toMatch(/Could not open the download page/);
   });
 
   it('passes through unknown details unchanged', () => {
