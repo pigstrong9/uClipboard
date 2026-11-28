@@ -1139,7 +1139,10 @@ mod tests {
         assert!(is_newer_version("v0.1.2", "0.1.1"));
         assert!(is_newer_version("0.2.0", "0.1.9"));
         assert!(is_newer_version("v1.0.0", "0.9.9.9"));
-        assert!(is_newer_version("0.1.2", "0.1"), "missing segments count as zero");
+        assert!(
+            is_newer_version("0.1.2", "0.1"),
+            "missing segments count as zero"
+        );
     }
 
     #[test]

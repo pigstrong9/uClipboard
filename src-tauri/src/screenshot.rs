@@ -235,34 +235,55 @@ async fn start(app: AppHandle) -> Result<(), String> {
         .collect::<Vec<_>>();
 
     for slice in &slices {
-        let sized = WebviewWindowBuilder::new(
-            &app,
-            &slice.label,
-            WebviewUrl::App("screenshot.html".into()),
-        )
-        .title("Screenshot")
-        .decorations(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .resizable(false)
-        .visible(false)
-        .focused(false);
-        // Start the webview at the display's own size: a default 800x600 page would map a
-        // first selection through the wrong scale until the resize lands. macOS sizes the
-        // window in points here and sets the real frame through AppKit when revealing it,
-        // other platforms set the physical frame below.
-        #[cfg(target_os = "macos")]
-        let sized = sized.inner_size(slice.w, slice.h);
+        let build_overlay = |slice: &OverlaySlice| {
+            let sized = WebviewWindowBuilder::new(
+                &app,
+                &slice.label,
+                WebviewUrl::App("screenshot.html".into()),
+            )
+            .title("Screenshot")
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .visible(false)
+            .focused(false);
+            // Start the webview at the display's own size: a default 800x600 page would map a
+            // first selection through the wrong scale until the resize lands. macOS sizes the
+            // window in points here and sets the real frame through AppKit when revealing it,
+            // other platforms set the physical frame below.
+            #[cfg(target_os = "macos")]
+            let sized = sized.inner_size(slice.w, slice.h);
+            sized
+        };
 
-        let built = sized.build();
-
-        let window = match built {
+        let window = match build_overlay(slice).build() {
             Ok(window) => window,
             Err(error) => {
                 log::error!("build screenshot window failed: {error}");
-                close_all(&app);
-                cleanup(&app);
-                return Err("screenshot.window_failed".to_string());
+                // One failure can be a transient; a dead or hung WebView2 browser
+                // process fails every later build, so retry once and classify. The
+                // wait runs on the blocking pool: this future shares the async
+                // runtime with every command and must not park a worker.
+                let _ = tauri::async_runtime::spawn_blocking(|| {
+                    std::thread::sleep(crate::webview_recovery::BUILD_RETRY_DELAY)
+                })
+                .await;
+                match build_overlay(slice).build() {
+                    Ok(window) => window,
+                    Err(error) => {
+                        log::error!("build screenshot window retry failed: {error}");
+                        close_all(&app);
+                        cleanup(&app);
+                        if crate::webview_recovery::is_disconnect_error(&error.to_string()) {
+                            // Restarting is lossless: history and settings persist. It
+                            // either diverges into the restart or asked the user to
+                            // restart manually; the capture cannot continue either way.
+                            crate::webview_recovery::recover(&app, "screenshot overlay build");
+                        }
+                        return Err("screenshot.window_failed".to_string());
+                    }
+                }
             }
         };
 

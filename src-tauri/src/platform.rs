@@ -186,6 +186,51 @@ pub fn cancel_alt_menu_mode(hwnd: isize) {
     });
 }
 
+/// Finds a descendant window whose class name contains `needle`, or null when
+/// there is none.
+///
+/// # Safety
+///
+/// `parent` must be a window the caller is allowed to query; every child handle
+/// comes from GetWindow, which only returns live children of that window.
+#[cfg(target_os = "windows")]
+unsafe fn find_window_child(
+    parent: windows_sys::Win32::Foundation::HWND,
+    needle: &str,
+) -> windows_sys::Win32::Foundation::HWND {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetClassNameW, GetWindow, GW_CHILD, GW_HWNDNEXT,
+    };
+
+    let mut child = GetWindow(parent, GW_CHILD);
+    while !child.is_null() {
+        let mut buffer = [0u16; 128];
+        let len = GetClassNameW(child, buffer.as_mut_ptr(), buffer.len() as i32);
+        if len > 0 {
+            let class = String::from_utf16_lossy(&buffer[..len as usize]);
+            if class.contains(needle) {
+                return child;
+            }
+        }
+        let nested = find_window_child(child, needle);
+        if !nested.is_null() {
+            return nested;
+        }
+        child = GetWindow(child, GW_HWNDNEXT);
+    }
+    std::ptr::null_mut()
+}
+
+/// True while the window still hosts a WebView2 child. The whole child tree is
+/// destroyed together with the browser process, which makes the absence of the
+/// child a reliable "browser process is gone" signal.
+#[cfg(target_os = "windows")]
+pub fn window_has_webview_child(main: isize) -> bool {
+    use windows_sys::Win32::Foundation::HWND;
+    // SAFETY: the handle comes from a live window of this process and is only queried.
+    unsafe { !find_window_child(main as HWND, "Chrome_WidgetWin_1").is_null() }
+}
+
 /// Moves keyboard focus onto the WebView2 child window. A window can be foreground yet
 /// leave the focus with the thread it was shown from, in which case keyboard input and
 /// WM_MOUSEWHEEL never reach the page until the user clicks it. SetFocus only takes
@@ -195,35 +240,13 @@ pub fn focus_webview_child(main: isize) -> bool {
     use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetClassNameW, GetWindow, GetWindowThreadProcessId, GW_CHILD, GW_HWNDNEXT,
-    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
 
-    // SAFETY: `main` is revalidated by the caller and every child handle comes from
-    // GetWindow, which only returns live children of that window.
+    // SAFETY: `main` is revalidated by the caller and `find_window_child` only
+    // queries live children of that window.
     unsafe {
-        unsafe fn find_child(parent: HWND, needle: &str) -> HWND {
-            let mut child = GetWindow(parent, GW_CHILD);
-            while !child.is_null() {
-                let mut buffer = [0u16; 128];
-                let len = GetClassNameW(child, buffer.as_mut_ptr(), buffer.len() as i32);
-                if len > 0 {
-                    let class = String::from_utf16_lossy(&buffer[..len as usize]);
-                    if class.contains(needle) {
-                        return child;
-                    }
-                }
-                let nested = find_child(child, needle);
-                if !nested.is_null() {
-                    return nested;
-                }
-                child = GetWindow(child, GW_HWNDNEXT);
-            }
-            std::ptr::null_mut()
-        }
-
         let target = main as HWND;
-        let child = find_child(target, "Chrome_WidgetWin_1");
+        let child = find_window_child(target, "Chrome_WidgetWin_1");
         if child.is_null() {
             return false;
         }
@@ -239,6 +262,99 @@ pub fn focus_webview_child(main: isize) -> bool {
         }
         focused
     }
+}
+
+/// Shows a balloon tip attached to the app's tray icon, the only feedback channel
+/// that works when no window exists to hold a toast. Best effort: false when the
+/// tray window cannot be found or the shell rejects the update.
+///
+/// # Safety
+///
+/// EnumWindows runs the callback over top-level windows of the current session;
+/// the callback only reads window metadata of windows belonging to this process
+/// and stores one handle into the slot passed through `lparam` for the
+/// NIM_MODIFY call below.
+#[cfg(target_os = "windows")]
+pub fn tray_balloon(title: &str, message: &str, error: bool) -> bool {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM};
+    use windows_sys::Win32::UI::Shell::{
+        Shell_NotifyIconW, NIF_INFO, NIIF_ERROR, NIIF_INFO, NIM_MODIFY, NOTIFYICONDATAW,
+        NOTIFYICONDATAW_0,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::EnumWindows;
+
+    unsafe extern "system" fn find_tray(hwnd: HWND, lparam: LPARAM) -> i32 {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetClassNameW, GetWindowThreadProcessId,
+        };
+
+        let mut pid = 0u32;
+        // SAFETY: reads the pid of a live top-level window.
+        unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+        if pid != std::process::id() {
+            return 1;
+        }
+        let mut buffer = [0u16; 64];
+        // SAFETY: the buffer is sized for the read and stays alive for the call.
+        let len = unsafe { GetClassNameW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32) };
+        if len > 0 && String::from_utf16_lossy(&buffer[..len as usize]).contains("tray_icon_app") {
+            // SAFETY: lparam carries the pointer to the caller's local slot, which
+            // outlives the synchronous EnumWindows call.
+            unsafe { *(lparam as *mut isize) = hwnd as isize };
+            return 0;
+        }
+        1
+    }
+
+    fn write_wide(buffer: &mut [u16], text: &str) {
+        let chars: Vec<u16> = text.encode_utf16().take(buffer.len() - 1).collect();
+        buffer[..chars.len()].copy_from_slice(&chars);
+        buffer[chars.len()] = 0;
+    }
+
+    let mut found: isize = 0;
+    // SAFETY: the callback only reads window metadata, writes one handle into
+    // `found` and stops the enumeration.
+    unsafe { EnumWindows(Some(find_tray), &mut found as *mut isize as LPARAM) };
+    if found == 0 {
+        return false;
+    }
+
+    let mut info = [0u16; 256];
+    write_wide(&mut info, message);
+    let mut info_title = [0u16; 64];
+    write_wide(&mut info_title, title);
+
+    // (hWnd, uID) must match the registered icon. This leans on tray-icon
+    // internals (0.25.x): its Windows backend numbers the first icon 1 via a
+    // crate-global counter and registers the message window under the class
+    // name "tray_icon_app". uClipboard creates exactly one tray icon, so the
+    // pair holds; a tray-icon upgrade that changes either detail will make the
+    // balloon fail silently, which is the acceptable degradation here.
+    let data = NOTIFYICONDATAW {
+        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: found as HWND,
+        uID: 1,
+        uFlags: NIF_INFO,
+        uCallbackMessage: 0,
+        hIcon: std::ptr::null_mut(),
+        szTip: [0; 128],
+        dwState: 0,
+        dwStateMask: 0,
+        szInfo: info,
+        Anonymous: NOTIFYICONDATAW_0 { uTimeout: 10_000 },
+        szInfoTitle: info_title,
+        dwInfoFlags: if error { NIIF_ERROR } else { NIIF_INFO },
+        guidItem: windows_sys::core::GUID {
+            data1: 0,
+            data2: 0,
+            data3: 0,
+            data4: [0; 8],
+        },
+        hBalloonIcon: std::ptr::null_mut(),
+    };
+    // SAFETY: the structure is fully initialized and only read by the shell.
+    unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) != 0 }
 }
 
 #[cfg(target_os = "windows")]

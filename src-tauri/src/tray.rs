@@ -5,7 +5,9 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::commands;
 use crate::state::AppState;
 
-fn labels(app: &AppHandle) -> (String, String, String, String, String) {
+/// True when tray-facing text should be English, resolved the same way the webview
+/// resolves "system", so the tray and the interface cannot disagree.
+fn english(app: &AppHandle) -> bool {
     let language = app
         .try_state::<AppState>()
         .and_then(|state| {
@@ -16,13 +18,15 @@ fn labels(app: &AppHandle) -> (String, String, String, String, String) {
                 .map(|settings| settings.language.clone())
         })
         .unwrap_or_else(|| "system".to_string());
-    let english = match language.as_str() {
+    match language.as_str() {
         "en-US" => true,
         "zh-CN" => false,
-        // "system" is resolved the same way the webview resolves it, so the tray and the
-        // interface cannot disagree about which language the user is looking at.
         _ => crate::platform::system_language() == "en-US",
-    };
+    }
+}
+
+fn labels(app: &AppHandle) -> (String, String, String, String, String) {
+    let english = english(app);
     if english {
         (
             "Show uClipboard".to_string(),
@@ -39,6 +43,21 @@ fn labels(app: &AppHandle) -> (String, String, String, String, String) {
             "设置".to_string(),
             "退出".to_string(),
         )
+    }
+}
+
+/// Shows a tray balloon, the only feedback channel that still works when no
+/// window exists to hold a toast. Best effort outside Windows.
+pub fn notify(app: &AppHandle, zh: &str, en: &str) -> bool {
+    let message = if english(app) { en } else { zh };
+    log::info!("tray notice: {message}");
+    #[cfg(target_os = "windows")]
+    {
+        crate::platform::tray_balloon("uClipboard", message, true)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
     }
 }
 

@@ -9,6 +9,7 @@ mod settings;
 mod state;
 mod storage;
 mod tray;
+mod webview_recovery;
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -380,6 +381,7 @@ pub fn run() {
             }
 
             tray::setup(app.handle())?;
+            webview_recovery::spawn_monitor(app.handle().clone());
 
             if let Some(main) = app.get_webview_window("main") {
                 let handle = app.handle().clone();
