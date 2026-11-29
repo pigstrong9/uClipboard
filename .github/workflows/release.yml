@@ -94,7 +94,7 @@ jobs:
           security list-keychains -d user -s "$HOME/Library/Keychains/build.keychain-db" $EXISTING_KEYCHAINS
           security default-keychain -s "$HOME/Library/Keychains/build.keychain-db"
           security find-identity -v -p codesigning build.keychain
-      - uses: tauri-apps/tauri-action@v0
+      - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APPLE_SIGNING_IDENTITY: uClipboard Dev Signing
