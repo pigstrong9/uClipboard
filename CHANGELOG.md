@@ -1,19 +1,5 @@
 # 更新日志
 
-## v0.1.3 - macOS 签名修复
-
-### 修复
-
-- macOS 安装包改用开发证书签名：此前 CI 构建的 dmg 未做代码签名，浏览器下载后会被 Gatekeeper 判定为“已损坏”而无法启动
-- 发布流水线导入签名证书并校验签名身份，dmg 内 app 具备完整签名与资源封条
-
-### 安装
-
-- macOS（Apple Silicon）：下载 `.dmg` 并拖入 Applications。首次打开若被系统拦截，请在“系统设置 → 隐私与安全性”中放行，或执行 `xattr -dr com.apple.quarantine /Applications/uClipboard.app`
-- Windows：下载 `x64-setup.exe` 运行安装
-
-**完整对比**：[v0.1.2...v0.1.3](https://github.com/pigstrong9/uClipboard/compare/v0.1.2...v0.1.3)
-
 ## v0.1.2 - 剪贴板兼容性与发布流程
 
 ### 新增
@@ -29,10 +15,11 @@
 - 修复 Alt+V 唤起后菜单模式吞掉滚轮与方向键的问题
 - 发布流水线收敛为仅构建 macOS arm64 dmg 与 Windows NSIS exe，不再产出 msi/deb/rpm
 - 发布时自动生成更新日志，Release 正文与 latest.json 的 notes 保持同步
+- macOS 安装包改用开发证书签名，修复此前 CI 产物未签名、下载后被提示“已损坏”无法启动的问题
 
 ### 安装
 
-- macOS（Apple Silicon）：下载 `.dmg` 并拖入 Applications
+- macOS（Apple Silicon）：下载 `.dmg` 并拖入 Applications。首次打开若被系统拦截，请在“系统设置 → 隐私与安全性”中放行，或执行 `xattr -dr com.apple.quarantine /Applications/uClipboard.app`
 - Windows：下载 `x64-setup.exe` 运行安装
 - 从 v0.1.1 覆盖安装，历史记录与设置保留
 
