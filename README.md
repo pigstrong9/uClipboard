@@ -24,9 +24,12 @@
 
 ## 下载
 
-从 [GitHub Releases](https://github.com/pigstrong9/uClipboard/releases) 下载 Windows 安装包。首发版本暂不提供 macOS 安装包。
+从 [GitHub Releases](https://github.com/pigstrong9/uClipboard/releases) 下载安装包：
 
-安装包未做代码签名，Windows SmartScreen 可能提示；选择“仍要运行”即可。
+- Windows：`x64-setup.exe`（NSIS）
+- macOS：Apple Silicon（arm64）`.dmg`
+
+Windows 安装包未做代码签名，SmartScreen 可能提示，选择“仍要运行”即可。macOS 包使用开发证书签名但未公证，首次打开若被 Gatekeeper 拦截，请在“系统设置 → 隐私与安全性”中放行，或执行 `xattr -dr com.apple.quarantine /Applications/uClipboard.app`。
 
 ## 使用
 
@@ -42,7 +45,7 @@
 | 关闭预览/搜索/窗口 | `Esc` |
 | 搜索 | `/` 或直接输入字母 |
 
-首次使用区域截图时，需要允许系统屏幕录制权限；自动粘贴需要辅助功能权限。
+macOS 首次使用区域截图需要允许屏幕录制权限，自动粘贴需要辅助功能权限。
 
 ## 隐私
 
@@ -60,13 +63,14 @@ scripts\test.cmd    :: cargo test
 scripts\dev.cmd     :: npm run tauri dev
 ```
 
-打包：
+打包（只产出 Windows exe 与 macOS arm64 dmg）：
 
 ```bash
-npm run tauri build
+npm run tauri build -- --bundles nsis --target x86_64-pc-windows-msvc
+npm run tauri build -- --bundles dmg --target aarch64-apple-darwin
 ```
 
-GitHub Actions 会在 Windows 和 Linux 上构建；macOS 目前保留编译检查，但首发不提供安装包。
+GitHub Actions 在 Windows、macOS 与 Linux 上运行测试与 lint；打 tag 后自动构建并发布上述两种安装包。
 
 ## 已知限制
 
@@ -75,7 +79,7 @@ GitHub Actions 会在 Windows 和 Linux 上构建；macOS 目前保留编译检�
 - 录制快捷键时无法屏蔽其它软件已注册的全局热键；被占用的组合请换一个或临时关闭对应软件
 - 多条图片合并为纵向拼接；图片暂不能与文本/文件混排合并
 - 中转窗暂不支持逐条移除或拖拽排序
-- 未做代码签名/公证；Windows SmartScreen 与 macOS Gatekeeper 可能提示
+- Windows 安装包未做代码签名、macOS 包未做 Apple 公证，首次安装可能被 SmartScreen 或 Gatekeeper 提示
 
 ## 许可证
 
