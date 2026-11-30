@@ -15,10 +15,11 @@
 - 修复 Alt+V 唤起后菜单模式吞掉滚轮与方向键的问题
 - 发布流水线收敛为仅构建 macOS arm64 dmg 与 Windows NSIS exe，不再产出 msi/deb/rpm
 - 发布时自动生成更新日志，Release 正文与 latest.json 的 notes 保持同步
+- macOS 安装包改用开发证书签名，修复此前 CI 产物未签名、下载后被提示“已损坏”无法启动的问题
 
 ### 安装
 
-- macOS（Apple Silicon）：下载 `.dmg` 并拖入 Applications
+- macOS（Apple Silicon）：下载 `.dmg` 并拖入 Applications。首次打开若被系统拦截，请在“系统设置 → 隐私与安全性”中放行，或执行 `xattr -dr com.apple.quarantine /Applications/uClipboard.app`
 - Windows：下载 `x64-setup.exe` 运行安装
 - 从 v0.1.1 覆盖安装，历史记录与设置保留
 
