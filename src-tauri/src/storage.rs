@@ -51,6 +51,18 @@ impl Store {
     }
 
     fn from_conn(conn: Connection) -> rusqlite::Result<Self> {
+        // WAL lets the clipboard monitor write while the UI reads without blocking, and
+        // NORMAL is the durable-enough pairing for WAL. Journal settings are best effort:
+        // some filesystems (e.g. network shares) reject WAL and the app should still start.
+        if let Err(error) = conn.pragma_update(None, "journal_mode", "WAL") {
+            log::warn!("storage: enable WAL failed: {error}");
+        }
+        if let Err(error) = conn.pragma_update(None, "synchronous", "NORMAL") {
+            log::warn!("storage: set synchronous failed: {error}");
+        }
+        if let Err(error) = conn.busy_timeout(std::time::Duration::from_secs(5)) {
+            log::warn!("storage: set busy_timeout failed: {error}");
+        }
         let store = Self { conn };
         store.migrate()?;
         Ok(store)
@@ -412,6 +424,26 @@ mod tests {
         }
         let reopened = Store::open(&path).unwrap();
         assert_eq!(reopened.count().unwrap(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn applies_wal_and_normal_synchronous_pragmas() {
+        let dir = std::env::temp_dir().join(format!("uclipboard-pragma-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("test.db");
+        let store = Store::open(&path).unwrap();
+        let journal_mode: String = store
+            .conn
+            .pragma_query_value(None, "journal_mode", |row| row.get(0))
+            .unwrap();
+        assert_eq!(journal_mode, "wal");
+        let synchronous: i64 = store
+            .conn
+            .pragma_query_value(None, "synchronous", |row| row.get(0))
+            .unwrap();
+        assert_eq!(synchronous, 1); // NORMAL
+        drop(store);
         let _ = std::fs::remove_dir_all(dir);
     }
 
