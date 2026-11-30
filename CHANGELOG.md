@@ -1,5 +1,27 @@
 # 更新日志
 
+## v0.1.3
+
+### 修复
+
+- WebView2 崩溃或挂起时自动检测并重启恢复，减少白屏与无响应
+- 截图窗口构建失败时自动重试一次，避免连续截图偶发失败
+- 检查更新增加超时与错误处理，网络异常时不再长时间挂起
+- 修正版本号比较的边界判断，避免误报可更新版本
+
+### 变更
+
+- 数据库启用 WAL 与 NORMAL 同步，降低监控写入时的界面卡顿
+- 升级 rusqlite、sha2、windows-sys 与 GitHub Actions 依赖
+
+### 安装
+
+- macOS（Apple Silicon）：下载 `.dmg` 并拖入 Applications。首次打开若被系统拦截，请在“系统设置 → 隐私与安全性”中放行，或执行 `xattr -dr com.apple.quarantine /Applications/uClipboard.app`
+- Windows：下载 `x64-setup.exe` 运行安装
+- 从 v0.1.2 覆盖安装，历史记录与设置保留
+
+**完整对比**：[v0.1.2...v0.1.3](https://github.com/pigstrong9/uClipboard/compare/v0.1.2...v0.1.3)
+
 ## v0.1.2 - 剪贴板兼容性与发布流程
 
 ### 新增
