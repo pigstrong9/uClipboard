@@ -118,6 +118,8 @@ mod tests {
     use super::*;
 
     fn armed_for(hash: &str, allow_mismatch: bool, sequence: Option<u32>) -> Suppression {
+        #[cfg(not(target_os = "windows"))]
+        let _ = sequence;
         Suppression {
             until: Some(Instant::now() + Duration::from_secs(5)),
             hash: Some(hash.to_string()),
