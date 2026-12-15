@@ -195,6 +195,25 @@ fn remember_target(app: &tauri::AppHandle) {
     }
 }
 
+/// Persists a fallback hotkey so settings and the registered shortcut never disagree,
+/// and the user can see which combination is actually active.
+fn apply_hotkey_fallback<F>(app: &tauri::AppHandle, fallback: &str, set: F)
+where
+    F: FnOnce(&mut settings::Settings, String),
+{
+    let state = app.state::<state::AppState>();
+    let updated = match state.settings.lock() {
+        Ok(mut guard) => {
+            set(&mut guard, fallback.to_string());
+            guard.clone()
+        }
+        Err(_) => return,
+    };
+    if let Err(error) = settings::save(&state.config_path, &updated) {
+        log::error!("save shortcut fallback failed: {error}");
+    }
+}
+
 fn toggle_main(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let visible = window.is_visible().unwrap_or(false);
@@ -339,15 +358,19 @@ pub fn run() {
                 app.handle().plugin(plugin)?;
             }
 
-            let mut shortcut_notice: Option<&'static str> = None;
+            let mut shortcut_notices: Vec<&'static str> = Vec::new();
             {
                 let manager = app.global_shortcut();
                 if let Err(error) = manager.register(loaded.hotkey.as_str()) {
                     eprintln!("register global shortcut {} failed: {error}", loaded.hotkey);
-                    if loaded.hotkey != "Alt+V" {
-                        if let Err(fallback) = manager.register("Alt+V") {
-                            eprintln!("fallback global shortcut failed: {fallback}");
-                        }
+                    let fallback = "Alt+V";
+                    if loaded.hotkey != fallback && manager.register(fallback).is_ok() {
+                        apply_hotkey_fallback(app.handle(), fallback, |settings, key| {
+                            settings.hotkey = key
+                        });
+                        shortcut_notices.push("hotkey.fallback");
+                    } else {
+                        shortcut_notices.push("hotkey.failed");
                     }
                 }
                 if let Err(error) = manager.register(loaded.screenshot_hotkey.as_str()) {
@@ -357,29 +380,27 @@ pub fn run() {
                     );
                     let fallback = "Ctrl+Shift+A";
                     if fallback != loaded.screenshot_hotkey && manager.register(fallback).is_ok() {
-                        let mut updated = loaded.clone();
-                        updated.screenshot_hotkey = fallback.to_string();
-                        let state = app.state::<state::AppState>();
-                        if let Ok(mut guard) = state.settings.lock() {
-                            *guard = updated.clone();
-                        }
-                        if let Err(error) = settings::save(&state.config_path, &updated) {
-                            log::error!("save screenshot shortcut fallback failed: {error}");
-                        }
-                        shortcut_notice = Some("screenshot.hotkey_fallback");
+                        apply_hotkey_fallback(app.handle(), fallback, |settings, key| {
+                            settings.screenshot_hotkey = key
+                        });
+                        shortcut_notices.push("screenshot.hotkey_fallback");
                     } else {
-                        shortcut_notice = Some("screenshot.hotkey_failed");
+                        shortcut_notices.push("screenshot.hotkey_failed");
                     }
                 }
             }
 
-            if let Some(code) = shortcut_notice {
+            if !shortcut_notices.is_empty() {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
                     // The main window is shown shortly after setup; wait for the
-                    // frontend listeners before surfacing the notice.
+                    // frontend listeners before surfacing the notices.
                     std::thread::sleep(Duration::from_millis(1500));
-                    let _ = handle.emit("screenshot-error", code.to_string());
+                    for code in shortcut_notices {
+                        let _ = handle.emit("screenshot-error", code.to_string());
+                        // Give each toast its full display time before the next one.
+                        std::thread::sleep(Duration::from_millis(2200));
+                    }
                 });
             }
 

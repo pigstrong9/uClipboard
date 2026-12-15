@@ -39,6 +39,8 @@ const ERROR_KEYS: Record<string, string> = {
   'screenshot.write_failed': 'errorScreenshotWrite',
   'screenshot.hotkey_fallback': 'errorScreenshotHotkeyFallback',
   'screenshot.hotkey_failed': 'errorScreenshotHotkeyFailed',
+  'hotkey.fallback': 'errorHotkeyFallback',
+  'hotkey.failed': 'errorHotkeyFailed',
   'settings.hotkey_conflict': 'errorHotkeyConflict',
 };
 
