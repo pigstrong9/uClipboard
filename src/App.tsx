@@ -101,7 +101,7 @@ export default function App() {
       }),
     );
     bind(ipc.onOpenSettings(() => setSettingsOpen(true)));
-    bind(ipc.onToastMessage((message) => toast(message)));
+    bind(ipc.onToastMessage((message) => toast(errorText(t, message))));
     bind(ipc.onToastKey((key) => toast(t(key))));
     bind(ipc.onUpdateAvailable((version) => toast(t('updateAvailable', { version }))));
     bind(ipc.onMonitorError((message) => setMonitorError(message)));
