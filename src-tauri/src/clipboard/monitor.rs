@@ -318,7 +318,7 @@ fn monitor_loop(
                     continue;
                 }
             };
-            if guard.should_skip(sequence, &hash) {
+            if guard.should_skip(sequence, &hash, capture.kind == ClipKind::Image) {
                 last_hash = Some(hash);
                 continue;
             }

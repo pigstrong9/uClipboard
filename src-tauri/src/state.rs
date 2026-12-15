@@ -34,7 +34,7 @@ impl Suppression {
     }
 
     /// Returns true when `(sequence, hash)` is the write armed above, not a new copy.
-    pub fn should_skip(&mut self, sequence: Option<u32>, hash: &str) -> bool {
+    pub fn should_skip(&mut self, sequence: Option<u32>, hash: &str, is_image: bool) -> bool {
         #[cfg(not(target_os = "windows"))]
         let _ = sequence;
         let Some(until) = self.until else {
@@ -44,25 +44,23 @@ impl Suppression {
             self.reset();
             return false;
         }
+        // The clipboard sequence identifies the exact revision we wrote: the same
+        // sequence is our content (even when the format was re-encoded), a different
+        // one is a real copy made in the meantime. This check runs before the hash
+        // match so a real copy of the same payload is not discarded.
+        #[cfg(target_os = "windows")]
+        if let Some(expected) = self.sequence {
+            self.reset();
+            return sequence == Some(expected);
+        }
         if self.hash.as_deref() == Some(hash) {
             self.reset();
             return true;
         }
-        #[cfg(target_os = "windows")]
-        {
-            if let Some(expected) = self.sequence {
-                // The sequence only moves when someone writes the clipboard. If it is still
-                // ours, the content is ours even when the format was re-encoded.
-                if sequence == Some(expected) {
-                    self.reset();
-                    return true;
-                }
-                // A different sequence means the user copied something new in the meantime.
-                self.reset();
-                return false;
-            }
-        }
-        if self.allow_mismatch {
+        // Image round-trips can be re-encoded by the OS, so the payload hash may differ
+        // on platforms without a usable change counter. Only a mismatching image is
+        // treated as that round-trip; any other kind is a real copy.
+        if self.allow_mismatch && is_image {
             self.reset();
             return true;
         }
@@ -119,14 +117,42 @@ impl AppState {
 mod tests {
     use super::*;
 
+    fn armed_for(hash: &str, allow_mismatch: bool, sequence: Option<u32>) -> Suppression {
+        Suppression {
+            until: Some(Instant::now() + Duration::from_secs(5)),
+            hash: Some(hash.to_string()),
+            allow_mismatch,
+            #[cfg(target_os = "windows")]
+            sequence,
+        }
+    }
+
     #[test]
     fn skips_only_the_armed_payload() {
-        let mut suppression = Suppression::default();
-        suppression.arm(Duration::from_secs(5), Some("ours".to_string()), false);
-        assert!(suppression.should_skip(None, "ours"));
+        let mut suppression = armed_for("ours", false, None);
+        assert!(suppression.should_skip(None, "ours", false));
 
-        suppression.arm(Duration::from_secs(5), Some("ours".to_string()), false);
-        assert!(!suppression.should_skip(None, "a real copy"));
+        let mut suppression = armed_for("ours", false, None);
+        assert!(!suppression.should_skip(None, "a real copy", false));
+    }
+
+    #[test]
+    fn image_mismatch_skips_only_another_image() {
+        let mut suppression = armed_for("ours", true, None);
+        assert!(suppression.should_skip(None, "re-encoded", true));
+
+        let mut suppression = armed_for("ours", true, None);
+        assert!(!suppression.should_skip(None, "someone else's text", false));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn a_new_sequence_is_a_real_copy_even_with_the_same_hash() {
+        let mut suppression = armed_for("ours", false, Some(7));
+        assert!(suppression.should_skip(Some(7), "re-encoded", true));
+
+        let mut suppression = armed_for("ours", false, Some(7));
+        assert!(!suppression.should_skip(Some(8), "ours", false));
     }
 
     #[test]
@@ -134,6 +160,6 @@ mod tests {
         let mut suppression = Suppression::default();
         suppression.arm(Duration::ZERO, Some("ours".to_string()), false);
         std::thread::sleep(Duration::from_millis(2));
-        assert!(!suppression.should_skip(None, "ours"));
+        assert!(!suppression.should_skip(None, "ours", false));
     }
 }
