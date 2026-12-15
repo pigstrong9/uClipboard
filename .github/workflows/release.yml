@@ -69,9 +69,13 @@ jobs:
         run: |
           {
             echo 'body<<CHANGELOG_EOF'
-            awk -v ver="## ${GITHUB_REF_NAME} " '
-              index($0, ver) == 1 { found=1 }
-              found && /^## v/ && index($0, ver) != 1 { exit }
+            awk -v tag="${GITHUB_REF_NAME}" '
+              function is_header(line, p) {
+                p = "## " tag
+                return index(line, p) == 1 && (length(line) == length(p) || substr(line, length(p) + 1, 1) == " ")
+              }
+              is_header($0) { found = 1 }
+              found && /^## v/ && !is_header($0) { exit }
               found { print }
             ' CHANGELOG.md
             echo 'CHANGELOG_EOF'
