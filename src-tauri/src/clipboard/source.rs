@@ -82,7 +82,11 @@ impl ClipboardSource for SystemClipboard {
                 // which clipboard-rs decodes as UTF-16LE into CJK-looking noise.
                 // Recover the original payload before it reaches history/hash.
                 let text = crate::clipboard::text::repair_mojibake(&text).unwrap_or(text);
-                let html = ctx.get_html().ok().filter(|h| !h.trim().is_empty());
+                let html = ctx
+                    .get_html()
+                    .ok()
+                    .map(|html| crate::clipboard::text::repair_mojibake(&html).unwrap_or(html))
+                    .filter(|h| !h.trim().is_empty());
                 return Ok(Some(RawCapture {
                     kind: ClipKind::Text,
                     text: Some(text),

@@ -36,11 +36,16 @@ fn common_ratio(text: &str) -> f64 {
 /// that was read as UTF-16LE. `None` means "leave the original untouched".
 ///
 /// Conditions, all of which must hold:
-/// 1. re-encoding to UTF-16LE yields a byte string that is strictly valid UTF-8;
-/// 2. the decoded text contains no NUL / control characters beyond whitespace;
-/// 3. the decoded text is made up almost entirely of common characters;
-/// 4. the original contained a significant share of non-common characters —
-///    genuine text (ASCII or Chinese) already scores ~1.0 and is never touched.
+/// 1. the original text does not already look like ordinary text;
+/// 2. re-encoding to UTF-16LE yields a byte string that is strictly valid UTF-8.
+///    An odd-length payload pairs its last byte with the NUL terminator, so the
+///    re-encoded bytes end with one extra NUL; that variant is tried as well;
+/// 3. the decoded text contains no NUL / control characters beyond whitespace.
+///
+/// Strict UTF-8 validation is the real guard: genuine CJK or ASCII text re-encoded
+/// from UTF-16LE almost never forms valid UTF-8. The recovered text is not ratio
+/// filtered, because real documents contain emoji, curly quotes and other
+/// punctuation outside the common ranges and must not block the repair.
 pub fn repair_mojibake(text: &str) -> Option<String> {
     if text.chars().count() < 8 || common_ratio(text) >= 0.95 {
         return None;
@@ -50,8 +55,19 @@ pub fn repair_mojibake(text: &str) -> Option<String> {
     for unit in text.encode_utf16() {
         bytes.extend_from_slice(&unit.to_le_bytes());
     }
+
+    let mut candidates: Vec<&[u8]> = vec![bytes.as_slice()];
+    if bytes.last() == Some(&0) {
+        candidates.push(&bytes[..bytes.len() - 1]);
+    }
+    candidates
+        .into_iter()
+        .find_map(|candidate| accept_repaired(candidate.to_vec()))
+}
+
+fn accept_repaired(bytes: Vec<u8>) -> Option<String> {
     let decoded = String::from_utf8(bytes).ok()?;
-    if decoded.chars().count() < 8 {
+    if decoded.chars().count() < 4 {
         return None;
     }
     if decoded
@@ -60,15 +76,28 @@ pub fn repair_mojibake(text: &str) -> Option<String> {
     {
         return None;
     }
-    if common_ratio(&decoded) < 0.99 {
-        return None;
-    }
     Some(decoded)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Builds the mojibake a remote clipboard bridge produces when it writes a UTF-8
+    /// payload into a CF_UNICODETEXT slot: pairs of bytes become UTF-16LE units.
+    fn garbled_from_utf8(text: &str) -> String {
+        let mut bytes = text.as_bytes().to_vec();
+        if bytes.len() % 2 == 1 {
+            bytes.push(0);
+        }
+        let units: Vec<u16> = bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| u16::from_le_bytes(*pair))
+            .collect();
+        String::from_utf16(&units).expect("paired bytes are valid UTF-16")
+    }
 
     #[test]
     fn repairs_utf8_read_as_utf16le() {
@@ -99,5 +128,22 @@ mod tests {
         let garbled = "敖獲潩㩮⸰ഹ匊慴瑲呈䱍〺〰〰〰㔱";
         let repaired = repair_mojibake(garbled).unwrap();
         assert!(common_ratio(&repaired) >= 0.99);
+    }
+
+    #[test]
+    fn repairs_odd_length_payloads() {
+        // 11 CJK characters -> 33 UTF-8 bytes, so the last byte pairs with the
+        // terminator and re-encoding leaves an extra trailing NUL.
+        let original = "测试奇数长度的中文内容";
+        assert_eq!(original.len() % 2, 1);
+        let garbled = garbled_from_utf8(original);
+        assert_eq!(repair_mojibake(&garbled), Some(original.to_string()));
+    }
+
+    #[test]
+    fn repairs_payloads_with_punctuation_and_emoji() {
+        let original = "“测试”文档……😀 内容包括标点符号和表情";
+        let garbled = garbled_from_utf8(original);
+        assert_eq!(repair_mojibake(&garbled), Some(original.to_string()));
     }
 }
