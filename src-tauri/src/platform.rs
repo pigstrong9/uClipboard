@@ -45,6 +45,36 @@ pub fn system_language() -> &'static str {
 }
 
 #[cfg(target_os = "windows")]
+fn window_class_name(hwnd: windows_sys::Win32::Foundation::HWND) -> Option<String> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetClassNameW;
+
+    let mut buffer = [0u16; 128];
+    // SAFETY: the buffer is valid for its stated length and GetClassNameW never writes
+    // more than that many units; the returned length is checked before slicing.
+    let len = unsafe { GetClassNameW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32) };
+    if len <= 0 {
+        return None;
+    }
+    Some(String::from_utf16_lossy(&buffer[..len as usize]))
+}
+
+/// Shell windows (taskbar, start menu, desktop) can be the foreground window right after
+/// the user opens the app from the tray; they must never be remembered as a paste target.
+#[cfg(target_os = "windows")]
+fn is_shell_window_class(class_name: &str) -> bool {
+    matches!(
+        class_name,
+        "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "Progman"
+            | "WorkerW"
+            | "NotifyIconOverflowWindow"
+            | "Windows.UI.Core.CoreWindow"
+            | "XamlExplorerHostIslandWindow"
+    )
+}
+
+#[cfg(target_os = "windows")]
 pub fn foreground_target() -> Option<isize> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetForegroundWindow, GetWindowThreadProcessId, IsWindowVisible,
@@ -55,6 +85,9 @@ pub fn foreground_target() -> Option<isize> {
     unsafe {
         let hwnd = GetForegroundWindow();
         if hwnd.is_null() || IsWindowVisible(hwnd) == 0 {
+            return None;
+        }
+        if window_class_name(hwnd).is_some_and(|name| is_shell_window_class(&name)) {
             return None;
         }
         let mut pid = 0u32;
@@ -1141,5 +1174,19 @@ pub fn show_app() {
         let app = NSApplication::sharedApplication(mtm);
         app.unhide(None);
         activate_app();
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod tests {
+    use super::is_shell_window_class;
+
+    #[test]
+    fn rejects_shell_windows_as_paste_targets() {
+        assert!(is_shell_window_class("Shell_TrayWnd"));
+        assert!(is_shell_window_class("Progman"));
+        assert!(is_shell_window_class("Windows.UI.Core.CoreWindow"));
+        assert!(!is_shell_window_class("Notepad"));
+        assert!(!is_shell_window_class("Chrome_WidgetWin_1"));
     }
 }

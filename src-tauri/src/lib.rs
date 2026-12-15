@@ -126,6 +126,10 @@ fn fit_and_center_on_cursor(window: &tauri::WebviewWindow) {
 
 pub(crate) fn show_main(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
+        // Record the app the user was working in before our window takes the
+        // foreground. Every showing path (hotkey, tray, second instance) goes through
+        // here, so the transfer-window paste target can never go stale.
+        remember_target(app);
         if let Some(state) = app.try_state::<state::AppState>() {
             if let Ok(mut guard) = state.main_shown_at.lock() {
                 *guard = Some(Instant::now());
@@ -198,7 +202,6 @@ fn toggle_main(app: &tauri::AppHandle) {
         if visible && !minimized {
             let _ = window.hide();
         } else {
-            remember_target(app);
             show_main(app);
         }
     }
