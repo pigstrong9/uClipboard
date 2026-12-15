@@ -36,6 +36,7 @@ export default function App() {
   const setTab = useClipboard((state) => state.setTab);
   const setQuery = useClipboard((state) => state.setQuery);
   const select = useClipboard((state) => state.select);
+  const selectSingle = useClipboard((state) => state.selectSingle);
   const toggleSelection = useClipboard((state) => state.toggleSelection);
   const openTransfer = useClipboard((state) => state.openTransfer);
   const toggleFavorite = useClipboard((state) => state.toggleFavorite);
@@ -196,11 +197,16 @@ export default function App() {
   };
 
   const handleSelect = useCallback(
-    (id: string) => {
-      select(id);
-      toggleSelection(id);
+    (id: string, additive: boolean) => {
+      if (additive) {
+        // Ctrl/Cmd/Shift+click extends or shrinks the multi-selection.
+        select(id);
+        toggleSelection(id);
+      } else {
+        selectSingle(id);
+      }
     },
-    [select, toggleSelection],
+    [select, selectSingle, toggleSelection],
   );
   const handleCopy = useCallback(
     (id: string) => {
@@ -306,7 +312,7 @@ export default function App() {
         if (event.key === 'ArrowDown') {
           event.preventDefault();
           target?.blur();
-          if (items[0]) select(items[0].id);
+          if (items[0]) selectSingle(items[0].id);
         }
         return;
       }
@@ -318,14 +324,14 @@ export default function App() {
       if (event.key === 'ArrowDown') {
         event.preventDefault();
         const next = items[found < 0 ? 0 : Math.min(index + 1, items.length - 1)];
-        if (next) select(next.id);
+        if (next) selectSingle(next.id);
         return;
       }
       if (event.key === 'ArrowUp') {
         event.preventDefault();
         const prev =
           found < 0 ? items[items.length - 1] : items[Math.max(index - 1, 0)];
-        if (prev) select(prev.id);
+        if (prev) selectSingle(prev.id);
         return;
       }
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -424,6 +430,7 @@ export default function App() {
     togglePin,
     remove,
     select,
+    selectSingle,
     setQuery,
     setTab,
     run,

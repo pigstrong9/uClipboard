@@ -116,6 +116,24 @@ describe('ClipboardList', () => {
     expect(screen.queryByText(/^Ignore /)).toBeNull();
   });
 
+  it('reports plain clicks as single selection and modified clicks as additive', () => {
+    const onSelect = vi.fn();
+    render(
+      <ClipboardList
+        {...baseProps}
+        items={[summary({ id: 'a' }), summary({ id: 'b' })]}
+        onSelect={onSelect}
+      />,
+    );
+
+    const rows = screen.getAllByRole('option');
+    fireEvent.click(rows[0]);
+    expect(onSelect).toHaveBeenLastCalledWith('a', false);
+
+    fireEvent.click(rows[1], { ctrlKey: true });
+    expect(onSelect).toHaveBeenLastCalledWith('b', true);
+  });
+
   it('fetches the full text only when a truncated row is expanded', async () => {
     const user = userEvent.setup();
     vi.mocked(ipc.getItem).mockResolvedValue({

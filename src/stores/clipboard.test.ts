@@ -72,6 +72,41 @@ describe('clipboard store', () => {
     expect(useClipboard.getState().selectedId).toBeNull();
   });
 
+  it('selectSingle replaces the multi-selection with the clicked row', () => {
+    const state = useClipboard.getState();
+    state.selectSingle('a');
+    state.selectSingle('b');
+
+    expect(useClipboard.getState().selectedId).toBe('b');
+    expect(useClipboard.getState().selectedIds).toEqual(['b']);
+  });
+
+  it('toggleSelection adds and removes rows from a multi-selection', () => {
+    const state = useClipboard.getState();
+    state.selectSingle('a');
+    state.select('b');
+    state.toggleSelection('b');
+    expect(useClipboard.getState().selectedIds).toEqual(['a', 'b']);
+
+    useClipboard.getState().toggleSelection('a');
+    expect(useClipboard.getState().selectedIds).toEqual(['b']);
+  });
+
+  it('drops selected ids that disappear after a reload', async () => {
+    useClipboard.setState({ selectedId: 'text-item', selectedIds: ['text-item', 'gone'] });
+
+    await useClipboard.getState().load();
+
+    expect(useClipboard.getState().selectedIds).toEqual(['text-item']);
+  });
+
+  it('clears the selection when the search query changes', () => {
+    useClipboard.getState().setQuery('abc');
+
+    expect(useClipboard.getState().selectedId).toBeNull();
+    expect(useClipboard.getState().selectedIds).toEqual([]);
+  });
+
   it('resetView returns to the all tab and issues a single reload', async () => {
     useClipboard.setState({
       tab: 'favorite',

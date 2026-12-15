@@ -18,6 +18,7 @@ interface ClipboardState {
   setTab: (tab: TabKey) => void;
   setQuery: (query: string) => void;
   select: (id: string | null) => void;
+  selectSingle: (id: string) => void;
   toggleSelection: (id: string) => void;
   clearSelection: () => void;
   openTransfer: (ids: string[]) => Promise<void>;
@@ -55,7 +56,10 @@ export const useClipboard = create<ClipboardState>((set, get) => ({
       const current = get().selectedId;
       const selectedId =
         current && items.some((item) => item.id === current) ? current : null;
-      set({ items, favoriteCount, totalCount, loading: false, error: null, selectedId });
+      const selectedIds = get().selectedIds.filter((id) =>
+        items.some((item) => item.id === id),
+      );
+      set({ items, favoriteCount, totalCount, loading: false, error: null, selectedId, selectedIds });
     } catch (error) {
       if (seq !== requestSeq) return;
       set({ loading: false, error: String(error) });
@@ -73,11 +77,15 @@ export const useClipboard = create<ClipboardState>((set, get) => ({
   },
 
   setQuery: (query) => {
-    set({ query, selectedId: null, loading: true });
+    set({ query, selectedId: null, selectedIds: [], loading: true });
     void get().load();
   },
 
   select: (selectedId) => set({ selectedId }),
+
+  /// A plain click selects exactly one row, so earlier clicks never accumulate into
+  /// an unintended multi-selection.
+  selectSingle: (id) => set({ selectedId: id, selectedIds: [id] }),
 
   toggleSelection: (id) => {
     set((state) => ({

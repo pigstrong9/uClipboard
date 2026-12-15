@@ -14,7 +14,7 @@ interface Props {
   selectedIds: string[];
   loading: boolean;
   listRef: RefObject<HTMLElement | null>;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, additive: boolean) => void;
   onCopy: (id: string) => void;
   onPaste: (id: string) => void;
   onFavorite: (id: string) => void;
@@ -30,7 +30,7 @@ interface RowProps {
   picked: boolean;
   expanded: boolean;
   fullText?: string;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, additive: boolean) => void;
   onCopy: (id: string) => void;
   onPaste: (id: string) => void;
   onFavorite: (id: string) => void;
@@ -73,7 +73,9 @@ const Row = memo(function Row({
       aria-selected={picked}
       className={`item ${selected ? 'selected' : ''} ${picked ? 'picked' : ''}`}
       data-id={item.id}
-      onClick={() => onSelect(item.id)}
+      onClick={(event) =>
+        onSelect(item.id, event.ctrlKey || event.metaKey || event.shiftKey)
+      }
       onDoubleClick={() => onPaste(item.id)}
       onContextMenu={(event) => {
         event.preventDefault();
